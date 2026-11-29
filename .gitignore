@@ -1,0 +1,5 @@
+snapshots/
+app.scpt
+__pycache__/
+*.pyc
+.DS_Store
