@@ -108,15 +108,6 @@ class CodexTests(TempHome):
         self.assertEqual(codex.session_from_files(files), CODEX_ID)
         self.assertIsNone(codex.session_from_files(files[:1]))
 
-    def test_log_nearest_run_without_session_gives_none(self):
-        log = self.write("oc2.log", "\n".join([
-            'timestamp=2026-12-21T06:17:01Z level=INFO run=aa message="creating instance" directory=/work',
-            'timestamp=2026-12-21T06:17:02Z level=INFO run=aa message=x session.id=ses_OTHERTAB0001',
-            'timestamp=2026-12-21T06:17:03Z level=INFO run=bb message="creating instance" directory=/work']))
-        runs = opencode.parse_log(log)
-        start = datetime(2026, 12, 21, 6, 17, 3, 800000, tzinfo=timezone.utc)
-        self.assertIsNone(opencode.session_from_log(start, "/work", runs))
-
     def test_args(self):
         self.assertEqual(codex.session_from_args("codex resume " + CODEX_ID), CODEX_ID)
         self.assertEqual(codex.session_from_args("node /usr/bin/codex resume --all " + CODEX_ID), CODEX_ID)
@@ -147,6 +138,15 @@ class OpencodeTests(TempHome):
         self.assertEqual(opencode.session_from_log(start, "/work", runs), "ses_NEWNEWNEW02")
         self.assertEqual(opencode.session_from_log(start, "/other", runs), "ses_OTHEROTHER3")
         self.assertIsNone(opencode.session_from_log(start + timedelta(minutes=5), "/work", runs))
+
+    def test_log_nearest_run_without_session_gives_none(self):
+        log = self.write("oc2.log", "\n".join([
+            'timestamp=2026-12-21T06:17:01Z level=INFO run=aa message="creating instance" directory=/work',
+            'timestamp=2026-12-21T06:17:02Z level=INFO run=aa message=x session.id=ses_OTHERTAB0001',
+            'timestamp=2026-12-21T06:17:03Z level=INFO run=bb message="creating instance" directory=/work']))
+        runs = opencode.parse_log(log)
+        start = datetime(2026, 12, 21, 6, 17, 3, 800000, tzinfo=timezone.utc)
+        self.assertIsNone(opencode.session_from_log(start, "/work", runs))
 
     def test_args(self):
         self.assertEqual(opencode.session_from_args("opencode -s " + OC_ID), OC_ID)
