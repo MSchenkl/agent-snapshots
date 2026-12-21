@@ -169,6 +169,8 @@ def resolve(proc, cwd, tab_title=""):
 
 
 def resume_command(session_id):
+    """None without a session: a bare `opencode` would create a new, empty session at once,
+    which the next snapshot then saves in place of the real one (issue #1)."""
     if session_id:
         return "opencode -s %s" % shlex.quote(session_id)
-    return "opencode"
+    return None

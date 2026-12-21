@@ -13,6 +13,14 @@ TEXTS = {
     "as_of": ("as of", "Stand"),
     "guessed": ("guessed", "geschätzt"),
     "unmatched": ("no session found, starts fresh in", "keine Sitzung gefunden, startet neu in"),
+    "unmatched_shell": ("no session found, only a shell opens in", "keine Sitzung gefunden, nur eine Shell öffnet sich in"),
+    "agent_1": ("running agent", "laufenden Agenten"),
+    "agent_n": ("running agents", "laufende Agenten"),
+    "notes": ("Note:", "Hinweis:"),
+    "left_out": ("Window %d (%s) is not included, but has %s.",
+                 "Fenster %d (%s) ist nicht dabei, hat aber %s."),
+    "unreadable": ("A %s window (%s) could not be read and is missing: %s",
+                   "Ein %s-Fenster (%s) ließ sich nicht lesen und fehlt: %s"),
     "shell": ("Shell", "Shell"),
     "was_running": ("was running", "lief"),
     "saved": ("Saved", "Gespeichert"),
@@ -37,7 +45,7 @@ TEXTS = {
     "usage": (
         "Agent Snapshots: named snapshots of terminal windows running AI coding agents\n"
         "(Claude Code, Codex, opencode) in Apple Terminal and iTerm2.\n\n"
-        "  groups                      list open windows: <no>\\t<description>\n"
+        "  groups                      list open windows: <no>\\t<description>\\t<tick>\n"
         "  preview <no>[,<no>...]      show the tabs of the chosen windows\n"
         "  save <name> <no>[,<no>...]  create or overwrite a snapshot\n"
         "  list                        saved snapshots: <name>\\t<description>\\t<terminal>\n"
@@ -52,7 +60,7 @@ TEXTS = {
         "Option: --lang en|de",
         "Agent Snapshots: benannte Snapshots von Terminal-Fenstern mit KI-Agenten\n"
         "(Claude Code, Codex, opencode) in Apple Terminal und iTerm2.\n\n"
-        "  groups                      offene Fenster auflisten: <nr>\\t<beschreibung>\n"
+        "  groups                      offene Fenster auflisten: <nr>\\t<beschreibung>\\t<vorauswahl>\n"
         "  preview <nr>[,<nr>...]      Tabs der gewählten Fenster anzeigen\n"
         "  save <name> <nr>[,<nr>...]  Snapshot anlegen oder überschreiben\n"
         "  list                        gespeicherte Snapshots: <name>\\t<beschreibung>\\t<terminal>\n"

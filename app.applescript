@@ -120,10 +120,14 @@ on createSnapshot(existingName)
 		return
 	end if
 	set labels to {}
+	set ticked to {}
 	repeat with r in rows
 		set end of labels to fieldOf(r, 2)
+		-- third field: 1 = tick in advance (windows with a running agent)
+		if fieldOf(r, 3) is "1" then set end of ticked to fieldOf(r, 2)
 	end repeat
-	set picked to choose from list labels with title appTitle with prompt L("Which windows belong in the snapshot? (⌘-click for several)", "Welche Fenster sollen in den Snapshot? (Mehrfachauswahl mit ⌘)") default items {item 1 of labels} OK button name L("Continue", "Weiter") cancel button name L("Back", "Zurück") with multiple selections allowed
+	if ticked is {} then set ticked to {item 1 of labels}
+	set picked to choose from list labels with title appTitle with prompt L("Which windows belong in the snapshot? (⌘-click for several)", "Welche Fenster sollen in den Snapshot? (Mehrfachauswahl mit ⌘)") default items ticked OK button name L("Continue", "Weiter") cancel button name L("Back", "Zurück") with multiple selections allowed
 	if picked is false then return
 	set nums to {}
 	repeat with p in picked

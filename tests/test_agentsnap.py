@@ -182,6 +182,12 @@ class CoreTests(TempHome):
                          "cd /tmp && codex resume " + CODEX_ID)
         self.assertEqual(core.tab_command({"kind": "agent", "agent": "opencode", "dir": "/tmp", "session_id": OC_ID}),
                          "cd /tmp && opencode -s " + OC_ID)
+        # without a session no bare `opencode`: it would create an empty session (issue #1)
+        self.assertIsNone(opencode.resume_command(None))
+        self.assertEqual(core.tab_command({"kind": "agent", "agent": "opencode", "dir": "/tmp", "session_id": None}),
+                         "cd /tmp")
+        self.assertIn("only a shell", core.tab_label({"kind": "agent", "agent": "opencode", "dir": "/tmp"}))
+        self.assertIn("starts fresh", core.tab_label({"kind": "agent", "agent": "codex", "dir": "/tmp"}))
         gone = core.tab_command({"kind": "shell", "dir": "/no/such/folder"})
         self.assertEqual(gone, "cd " + procs.HOME)  # a folder that vanished falls back to home
 
@@ -260,6 +266,48 @@ class CoreTests(TempHome):
             core.load("Old")
         with self.assertRaises(core.Problem):
             core.snap_path("../evil")
+
+
+class SelectionTests(unittest.TestCase):
+    """Issue #1: windows with agents must not drop out of a snapshot without a word."""
+    AGENT = [{"pid": 2, "ppid": 1, "stat": "S", "etime": "01:00", "command": "-zsh"},
+             {"pid": 3, "ppid": 2, "stat": "S+", "etime": "00:30", "command": "opencode"}]
+    SHELL = AGENT[:1]
+
+    def setUp(self):
+        i18n.set_language("en")
+        self.real = procs.tty_processes
+        procs.tty_processes = lambda tty: self.AGENT if tty.startswith("a") else self.SHELL
+        del iterm2.PROBLEMS[:]
+
+    def tearDown(self):
+        procs.tty_processes = self.real
+        del iterm2.PROBLEMS[:]
+
+    @staticmethod
+    def win(*ttys):
+        return {"terminal": "iterm2", "tabs": [{"tty": t, "name": ""} for t in ttys]}
+
+    def test_every_window_with_an_agent_is_ticked(self):
+        wins = [self.win("s1"), self.win("a1", "a2", "s2"), self.win("a3")]
+        self.assertEqual(core.preselect(wins), [2, 3])
+        self.assertEqual(core.preselect([self.win("s1"), self.win("s2")]), [1])
+        self.assertEqual(core.preselect([]), [])
+
+    def test_left_out_agents_and_unreadable_windows_are_named(self):
+        wins = [self.win("a1", "a2"), self.win("a3"), self.win("s1")]
+        self.assertEqual(core.selection_notes("1,2,3", wins), [])
+        self.assertEqual(core.selection_notes("1", wins), ["Window 2 (iTerm2) is not included, but has 1 running agent."])
+        iterm2.parse_rows("!\x1f2\x1fCan't get bounds of window 2.\n")
+        self.assertIn("could not be read", core.selection_notes("1,2", wins)[0])
+        self.assertIn("Note:", core.with_notes("x", ["y"]))
+        self.assertEqual(core.with_notes("x", []), "x")
+
+    def test_iterm2_rows_and_problems(self):
+        rows = iterm2.parse_rows("7\x1f0,0,800,600\x1f1\x1f/dev/ttys001\x1fzsh\x1fDefault\n"
+                                 "!\x1f2\x1fboom\n")
+        self.assertEqual([r["tty"] for r in rows], ["/dev/ttys001"])
+        self.assertEqual(iterm2.PROBLEMS, [("iTerm2", "2", "boom")])
 
 
 class TerminalTests(unittest.TestCase):

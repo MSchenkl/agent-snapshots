@@ -40,6 +40,8 @@ Coming from the former "OC Sessions": copy your old `snapshots/*.json` files int
 
 Click the Dock icon and choose: Restore, Create snapshot, Update snapshot, Show, Rename, Delete.
 
+When saving, every window with a running agent is ticked in advance. The preview names windows with agents that are left out, and windows the terminal could not read.
+
 When restoring you can choose the terminal. The one the snapshot was saved in is preselected; pick the other to move the windows there. Position, size, tab order and sessions are kept, the saved profile is not.
 
 The same functions on the command line:
@@ -69,7 +71,7 @@ For every tab the program takes the tty, lists the processes on it and looks for
 | Codex CLI | The rollout file the process holds open. Fallbacks: `codex resume <id>` argument, then the newest terminal thread of the folder written since the process started (shown as guessed). | `codex resume <id>` |
 | opencode | Older versions: log file. Then the `-s` argument, then the tab title `OC \| <title>`, then the session of the folder used since the process started (shown as guessed). opencode 2.x has no direct link between process and session. | `opencode -s <id>` |
 
-Other tabs are saved with their folder only and come back as a shell in that folder.
+Other tabs are saved with their folder only and come back as a shell in that folder. An opencode tab whose session was not found also comes back as a shell only: a bare `opencode` would create a new, empty session.
 
 To restore, the program writes one AppleScript for the snapshot. It opens the windows, sets position and size, opens the tabs in order and types the resume command into each. Agents are started by their plain name, so they must be on the `PATH` of your shell.
 
