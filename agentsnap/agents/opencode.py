@@ -11,7 +11,10 @@ between versions, so several ways are tried in this order:
 1 to 3 only tell the session a process started with. A session switched to inside a running
 opencode is not in them, so reconcile() checks all opencode tabs of a scan together against
 the database (issue #1): a tab whose folder has a session that was viewed or changed after
-its start session, and that no other tab holds, gets that session.
+its start session, and that no other tab holds, gets that session. Databases without
+time_viewed (opencode 1.x) have only time_updated: there a tab keeps its start session unless
+that session was changed since the process started (issue found 2026-12-21: an idle tab got the
+session of a closed tab).
 opencode.db is opened read only. The table is `session_v2` in 2.x, `session` before.
 """
 import os
@@ -157,12 +160,19 @@ def reconcile(tabs):
         if not sessions:
             continue
         used = dict(sessions)
+        has_viewed = "time_viewed" in session_table()[1]
         hints = [t.get("session_id") for t in group]
         taken = set()
         for t, hint in zip(group, hints):
             if hint in taken:
                 hint = None  # a second tab with the same start session
             others = set(h for h in hints if h and h != hint) | taken
+            if hint and not has_viewed and used.get(hint, 0) <= t["_start_ms"]:
+                # Without time_viewed (opencode 1.x) only a change counts as use. A start session that
+                # was not changed since the process started gives no sign of a switch, and other sessions
+                # of the folder (closed tabs, `opencode run`) must not be handed to this tab.
+                taken.add(hint)
+                continue
             since = max(t["_start_ms"], used.get(hint, 0)) if hint else t["_start_ms"] - 2000
             newer = [sid for sid, u in sessions if sid not in others and sid != hint and u > since]
             if newer:
@@ -176,10 +186,11 @@ def reconcile(tabs):
 
 
 def session_from_log(start, cwd, runs=None):
+    """Last session of the run that was created closest to the process start. If that run has no
+    session in the log (a tab that was idle), the answer is None: a run created a few seconds
+    earlier or later belongs to another process (tabs restored together start within seconds)."""
     best = None
     for r in (runs if runs is not None else parse_log()).values():
-        if not r["last_session"]:
-            continue
         for t, d in r["created"]:
             diff = abs((t - start).total_seconds())
             if diff <= START_TOLERANCE and (cwd is None or d is None or d == cwd):

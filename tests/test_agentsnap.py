@@ -139,6 +139,15 @@ class OpencodeTests(TempHome):
         self.assertEqual(opencode.session_from_log(start, "/other", runs), "ses_OTHEROTHER3")
         self.assertIsNone(opencode.session_from_log(start + timedelta(minutes=5), "/work", runs))
 
+    def test_log_nearest_run_without_session_gives_none(self):
+        log = self.write("oc2.log", "\n".join([
+            'timestamp=2026-12-21T06:17:01Z level=INFO run=aa message="creating instance" directory=/work',
+            'timestamp=2026-12-21T06:17:02Z level=INFO run=aa message=x session.id=ses_OTHERTAB0001',
+            'timestamp=2026-12-21T06:17:03Z level=INFO run=bb message="creating instance" directory=/work']))
+        runs = opencode.parse_log(log)
+        start = datetime(2026, 12, 21, 6, 17, 3, 800000, tzinfo=timezone.utc)
+        self.assertIsNone(opencode.session_from_log(start, "/work", runs))
+
     def test_args(self):
         self.assertEqual(opencode.session_from_args("opencode -s " + OC_ID), OC_ID)
         self.assertEqual(opencode.session_from_args("opencode --session=" + OC_ID), OC_ID)
@@ -215,6 +224,61 @@ class SwitchedSessionTests(TempHome):
         ids = [t["session_id"] for t in self.build("t1", "t2", "t3")]
         self.assertEqual(len(set(i for i in ids if i)), len([i for i in ids if i]), ids)
         self.assertNotIn(self.D, ids)  # archived sessions are never picked
+
+
+class OldDatabaseTests(TempHome):
+    """opencode 1.x: table `session` without time_viewed. Four tabs of one folder, seen on 2026-12-21:
+    tab 1 switched to a new session, tabs 2 to 4 kept their start sessions (tab 4 was idle),
+    and the folder holds more sessions of closed tabs."""
+    G, W, E, P, NEW, OLD1, OLD2 = ("ses_GREETING0001", "ses_WIKI00000002", "ses_FUHRPARK0003", "ses_PDMFILM00004",
+                                    "ses_NEWSESSION005", "ses_CLOSEDGREET06", "ses_CLOSEDEFU0007")
+    H = 3600 * 1000
+
+    def setUp(self):
+        super().setUp()
+        now = int(datetime.now(timezone.utc).timestamp() * 1000)
+        h = self.H
+        path = os.path.join(self.tmp, "share/opencode/opencode.db")
+        os.makedirs(os.path.dirname(path))
+        con = sqlite3.connect(path)
+        con.execute("create table session (id text, parent_id text, slug text, directory text, title text, "
+                    "time_updated int, time_archived int)")
+        con.executemany("insert into session values (?,?,?,?,?,?,?)", [
+            (self.G, None, "g", "/work", "Greeting", now - int(5.4 * h), None),      # tab 1 start, used, then left
+            (self.NEW, None, "n", "/work", "New session", now - 1000, None),         # tab 1 now
+            (self.W, None, "w", "/work", "WIKI", now - 60000, None),                 # tab 2
+            (self.E, None, "e", "/work", "EG.Fuhrpark", now - int(0.8 * h), None),   # tab 3
+            (self.P, None, "p", "/work", "PDM film", now - int(5.8 * h), None),      # tab 4, idle since before start
+            (self.OLD1, None, "o1", "/work", "Greeting (closed)", now - int(4 * h), None),
+            (self.OLD2, None, "o2", "/work", "Frage (closed)", now - int(5.3 * h), None)])
+        con.commit()
+        con.close()
+        self.procs = {"t1": ("05:43:25", self.G), "t2": ("05:22:24", self.W),
+                      "t3": ("45:49", self.E), "t4": ("05:43:20", self.P)}
+        self.real = (procs.tty_processes, procs.proc_cwd)
+        procs.tty_processes = lambda tty: [
+            {"pid": 1, "ppid": 0, "stat": "S", "etime": "05:00", "command": "-zsh"},
+            {"pid": 2, "ppid": 1, "stat": "S+", "etime": self.procs[tty][0],
+             "command": "opencode -s " + self.procs[tty][1]}]
+        procs.proc_cwd = lambda pid: "/work"
+
+    def tearDown(self):
+        procs.tty_processes, procs.proc_cwd = self.real
+        super().tearDown()
+
+    def build(self):
+        win = {"terminal": "iterm2", "bounds": [0, 0, 1, 1], "profile": "",
+               "tabs": [{"tty": t, "name": ""} for t in ("t1", "t2", "t3", "t4")]}
+        return core.build_windows("1", [win])[0]["tabs"]
+
+    def test_idle_tab_keeps_its_session(self):
+        ids = [t["session_id"] for t in self.build()]
+        self.assertEqual(ids, [self.NEW, self.W, self.E, self.P])
+
+    def test_no_closed_session_is_handed_out(self):
+        ids = [t["session_id"] for t in self.build()]
+        self.assertNotIn(self.OLD1, ids)
+        self.assertNotIn(self.OLD2, ids)
 
 
 class CoreTests(TempHome):
