@@ -8,6 +8,10 @@ between versions, so several ways are tried in this order:
 3. the tab title "OC | <title>" against opencode.db
 4. the session of the same folder that was used since the process started (a guess;
    the only way with opencode 2.x, checked with 2.4.1)
+1 to 3 only tell the session a process started with. A session switched to inside a running
+opencode is not in them, so reconcile() checks all opencode tabs of a scan together against
+the database (issue #1): a tab whose folder has a session that was viewed or changed after
+its start session, and that no other tab holds, gets that session.
 opencode.db is opened read only. The table is `session_v2` in 2.x, `session` before.
 """
 import os
@@ -114,12 +118,61 @@ def session_since(cwd, start_ms):
     table, cols = session_table()
     if not cwd or "directory" not in cols:
         return None
-    used = "max(coalesce(time_updated, 0), coalesce(time_viewed, 0))" if "time_viewed" in cols \
-        else "coalesce(time_updated, 0)"
+    used = used_expr(cols)
     top = "and parent_id is null " if "parent_id" in cols else ""
+    if "time_archived" in cols:
+        top += "and time_archived is null "
     rows = db_query("select id from %s where directory = ? %sand %s >= ? order by %s desc limit 1"
                     % (table, top, used, used), (cwd, int(start_ms)))
     return rows[0][0] if rows else None
+
+
+def used_expr(cols):
+    return "max(coalesce(time_updated, 0), coalesce(time_viewed, 0))" if "time_viewed" in cols \
+        else "coalesce(time_updated, 0)"
+
+
+def folder_sessions(cwd):
+    """[(id, last use in ms)] of the top-level, not archived sessions of a folder, newest first."""
+    table, cols = session_table()
+    if not cwd or "directory" not in cols:
+        return []
+    where = "directory = ?"
+    if "parent_id" in cols:
+        where += " and parent_id is null"
+    if "time_archived" in cols:
+        where += " and time_archived is null"
+    used = used_expr(cols)
+    return db_query("select id, %s from %s where %s order by %s desc" % (used, table, where, used), (cwd,))
+
+
+def reconcile(tabs):
+    """Fix the sessions of all opencode tabs of one scan in place (dicts as made by resolve,
+    with _start_ms). Each session goes to one tab at most."""
+    by_dir = {}
+    for t in tabs:
+        by_dir.setdefault(t.get("dir"), []).append(t)
+    for cwd, group in by_dir.items():
+        sessions = folder_sessions(cwd)
+        if not sessions:
+            continue
+        used = dict(sessions)
+        hints = [t.get("session_id") for t in group]
+        taken = set()
+        for t, hint in zip(group, hints):
+            if hint in taken:
+                hint = None  # a second tab with the same start session
+            others = set(h for h in hints if h and h != hint) | taken
+            since = max(t["_start_ms"], used.get(hint, 0)) if hint else t["_start_ms"] - 2000
+            newer = [sid for sid, u in sessions if sid not in others and sid != hint and u > since]
+            if newer:
+                t["session_id"], t["guessed"] = newer[0], True
+                t["matched_by"] = "switched" if hint else "used-since-start"
+                t["title"] = session_info(newer[0])[0]
+            elif not hint and t.get("session_id"):
+                t["session_id"] = t["matched_by"] = t["title"] = None  # its only guess belongs to another tab
+                t["guessed"] = False
+            taken.add(t.get("session_id"))
 
 
 def session_from_log(start, cwd, runs=None):
@@ -165,7 +218,7 @@ def resolve(proc, cwd, tab_title=""):
         sid, how, guessed = session_since(cwd, start.timestamp() * 1000 - 2000), "used-since-start", True
     title, sdir = session_info(sid) if sid else (None, None)
     return {"session_id": sid, "matched_by": how if sid else None, "guessed": guessed if sid else False,
-            "dir": cwd or sdir, "title": title}
+            "dir": cwd or sdir, "title": title, "_start_ms": start.timestamp() * 1000}
 
 
 def resume_command(session_id):

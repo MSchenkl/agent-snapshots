@@ -69,7 +69,7 @@ Für jeden Tab nimmt das Programm das tty, listet die Prozesse darauf und sucht 
 |---|---|---|
 | Claude Code | `~/.claude/sessions/<pid>.json`, geprüft gegen die Startzeit des Prozesses. Ersatzwege: Argument `--resume`, dann das neueste Transkript des Ordners (als geschätzt markiert). | `claude --resume <id>` |
 | Codex CLI | Die Rollout-Datei, die der Prozess offen hält. Ersatzwege: Argument `codex resume <id>`, dann der neueste Terminal-Thread des Ordners, der seit dem Prozessstart geschrieben wurde (als geschätzt markiert). | `codex resume <id>` |
-| opencode | Ältere Versionen: Logdatei. Dann das Argument `-s`, dann der Tab-Titel `OC \| <Titel>`, dann die Sitzung des Ordners, die seit dem Prozessstart benutzt wurde (als geschätzt markiert). opencode 2.x kennt keine feste Verbindung zwischen Prozess und Sitzung. | `opencode -s <id>` |
+| opencode | Ältere Versionen: Logdatei. Dann das Argument `-s`, dann der Tab-Titel `OC \| <Titel>`, dann die Sitzung des Ordners, die seit dem Prozessstart benutzt wurde (als geschätzt markiert). opencode 2.x kennt keine feste Verbindung zwischen Prozess und Sitzung. Diese Wege liefern nur die Sitzung, mit der ein Prozess gestartet wurde. Darum werden danach alle opencode-Tabs gemeinsam mit der Datenbank abgeglichen: Wurde eine Sitzung des Ordners später geöffnet oder geändert und hält sie kein anderer Tab, bekommt der Tab diese (in opencode gewechselt; als geschätzt markiert). Keine Sitzung geht an zwei Tabs. | `opencode -s <id>` |
 
 Andere Tabs werden nur mit ihrem Ordner gespeichert und kommen als Shell in diesem Ordner zurück. Ein opencode-Tab, dessen Sitzung nicht gefunden wurde, kommt ebenfalls nur als Shell zurück: ein nacktes `opencode` würde sofort eine neue, leere Sitzung anlegen.
 

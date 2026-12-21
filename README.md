@@ -69,7 +69,7 @@ For every tab the program takes the tty, lists the processes on it and looks for
 |---|---|---|
 | Claude Code | `~/.claude/sessions/<pid>.json`, checked against the start time of the process. Fallbacks: `--resume` argument, then the newest transcript of the folder (shown as guessed). | `claude --resume <id>` |
 | Codex CLI | The rollout file the process holds open. Fallbacks: `codex resume <id>` argument, then the newest terminal thread of the folder written since the process started (shown as guessed). | `codex resume <id>` |
-| opencode | Older versions: log file. Then the `-s` argument, then the tab title `OC \| <title>`, then the session of the folder used since the process started (shown as guessed). opencode 2.x has no direct link between process and session. | `opencode -s <id>` |
+| opencode | Older versions: log file. Then the `-s` argument, then the tab title `OC \| <title>`, then the session of the folder used since the process started (shown as guessed). opencode 2.x has no direct link between process and session. These ways only give the session a process started with, so all opencode tabs are then checked together against the database: if a session of the folder was opened or changed later and no other tab holds it, the tab gets that one (switched inside opencode; shown as guessed). No session is given to two tabs. | `opencode -s <id>` |
 
 Other tabs are saved with their folder only and come back as a shell in that folder. An opencode tab whose session was not found also comes back as a shell only: a bare `opencode` would create a new, empty session.
 

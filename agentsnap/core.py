@@ -65,9 +65,8 @@ def describe_tab(tab):
     adapter, proc = agents.find(tty_procs)
     if adapter:
         info = adapter.resolve(proc, procs.proc_cwd(proc["pid"]), tab.get("title") or tab.get("name") or "")
-        return {"kind": "agent", "agent": adapter.NAME, "dir": info["dir"] or procs.HOME,
-                "session_id": info["session_id"], "session_title": info["title"],
-                "matched_by": info["matched_by"], "guessed": bool(info["guessed"]), "title": tab.get("title", "")}
+        info["dir"] = info["dir"] or procs.HOME
+        return dict(info, kind="agent", agent=adapter.NAME, tab_title=tab.get("title", ""))
     # foreground process (stat contains '+'), else the shell
     fg = [p for p in tty_procs if "+" in p["stat"] and not p["command"].startswith("login")]
     shell = [p for p in tty_procs if procs.is_shell(p["command"])]
@@ -91,9 +90,36 @@ def selected(spec, windows=None):
     return out
 
 
+def saved_tab(d):
+    """The part of describe_tab's result that goes into a snapshot."""
+    if d["kind"] != "agent":
+        return d
+    return {"kind": "agent", "agent": d["agent"], "dir": d["dir"], "session_id": d["session_id"],
+            "session_title": d["title"], "matched_by": d["matched_by"], "guessed": bool(d["guessed"]),
+            "title": d["tab_title"]}
+
+
 def build_windows(spec, windows=None):
+    windows = scan() if windows is None else windows
+    chosen = selected(spec, windows)
+    described = [[describe_tab(t) for t in w["tabs"]] for w in chosen]
+    # Agents that can only be told apart by looking at all their tabs at once (opencode)
+    # also see their tabs in windows that are not saved, so no session is given out twice.
+    for adapter in agents.ALL:
+        if not hasattr(adapter, "reconcile"):
+            continue
+        mine = [d for tabs in described for d in tabs if d.get("agent") == adapter.NAME]
+        if not mine:
+            continue
+        for w in windows:
+            if any(w is c for c in chosen):
+                continue
+            for t in w["tabs"]:
+                if agents.find(procs.tty_processes(t["tty"]))[0] is adapter:
+                    mine.append(describe_tab(t))
+        adapter.reconcile(mine)
     return [{"terminal": w["terminal"], "bounds": w["bounds"], "profile": w["profile"],
-             "tabs": [describe_tab(t) for t in w["tabs"]]} for w in selected(spec, windows)]
+             "tabs": [saved_tab(d) for d in tabs]} for w, tabs in zip(chosen, described)]
 
 
 def agent_count(window):

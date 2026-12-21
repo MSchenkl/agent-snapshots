@@ -163,6 +163,60 @@ class OpencodeTests(TempHome):
         self.assertEqual(opencode.session_info(OC_ID), ("Answer with ok", "/work"))
 
 
+class SwitchedSessionTests(TempHome):
+    """Issue #1: sessions switched inside a running opencode must be saved, not the start session,
+    and two tabs in one folder must not get the same session."""
+    A, B, C, D = ("ses_AAAAAAAAAAAA", "ses_BBBBBBBBBBBB", "ses_CCCCCCCCCCCC", "ses_DDDDDDDDDDDD")
+
+    def setUp(self):
+        super().setUp()
+        now = int(datetime.now(timezone.utc).timestamp() * 1000)
+        m = 60 * 1000
+        path = os.path.join(self.tmp, "share/opencode/opencode.db")
+        os.makedirs(os.path.dirname(path))
+        con = sqlite3.connect(path)
+        con.execute("create table session_v2 (id text, parent_id text, slug text, directory text, title text, "
+                    "time_updated int, time_viewed int, time_archived int)")
+        con.executemany("insert into session_v2 values (?,?,?,?,?,?,?,?)", [
+            (self.A, None, "a", "/work", "Start of tab 1", now - 60 * m, now - 29 * m, None),  # opened at restore
+            (self.B, None, "b", "/work", "Switched to in tab 1", now - 90 * m, now - 5 * m, None),
+            (self.C, None, "c", "/work", "Tab 2", now - 29 * m, now - 29 * m, None),
+            (self.D, None, "d", "/work", "Archived", now - 1 * m, now - 1 * m, now)])
+        con.commit()
+        con.close()
+        # both tabs were restored 30 minutes ago with -s
+        self.ttys = {"t1": "opencode -s " + self.A, "t2": "opencode -s " + self.C, "t3": "opencode"}
+        self.real = (procs.tty_processes, procs.proc_cwd)
+        procs.tty_processes = lambda tty: [
+            {"pid": 1, "ppid": 0, "stat": "S", "etime": "05:00", "command": "-zsh"},
+            {"pid": 2, "ppid": 1, "stat": "S+", "etime": "30:00", "command": self.ttys[tty]}]
+        procs.proc_cwd = lambda pid: "/work"
+
+    def tearDown(self):
+        procs.tty_processes, procs.proc_cwd = self.real
+        super().tearDown()
+
+    def build(self, *ttys):
+        win = {"terminal": "iterm2", "bounds": [0, 0, 1, 1], "profile": "", "tabs": [{"tty": t, "name": ""} for t in ttys]}
+        return core.build_windows("1", [win])[0]["tabs"]
+
+    def test_session_switched_after_restore_is_saved(self):
+        tabs = self.build("t1", "t2")
+        self.assertEqual([t["session_id"] for t in tabs], [self.B, self.C])
+        self.assertEqual(tabs[0]["session_title"], "Switched to in tab 1")
+        self.assertNotIn("_start_ms", tabs[0])
+
+    def test_no_session_twice(self):
+        self.ttys["t2"] = "opencode -s " + self.A  # two tabs claim the same start session
+        ids = [t["session_id"] for t in self.build("t1", "t2")]
+        self.assertEqual(len(set(ids)), 2, ids)
+
+    def test_tab_without_hint_takes_an_unclaimed_session(self):
+        ids = [t["session_id"] for t in self.build("t1", "t2", "t3")]
+        self.assertEqual(len(set(i for i in ids if i)), len([i for i in ids if i]), ids)
+        self.assertNotIn(self.D, ids)  # archived sessions are never picked
+
+
 class CoreTests(TempHome):
     V1 = {"name": "Old", "created": "2026-11-01T10:00:00+01:00", "updated": "2026-11-01T10:00:00+01:00",
           "windows": [{"bounds": [0, 25, 800, 600], "profile": "Basic", "tabs": [
