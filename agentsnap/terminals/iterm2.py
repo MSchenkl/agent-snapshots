@@ -13,6 +13,8 @@ LONG_LABEL = "iTerm2"
 PROCESS = "iTerm2"
 APP = 'application id "com.googlecode.iterm2"'
 SEP = "\x1f"
+# (terminal, window number, error) of windows the last scan could not read
+PROBLEMS = []
 
 
 def read_sessions():
@@ -33,14 +35,24 @@ tell %s
           set res to res & (id of w) & sep & bt & sep & ti & sep & (tty of s) & sep & (name of s) & sep & (profile name of s) & linefeed
         end repeat
       end repeat
+    on error errMsg
+      set res to res & "!" & sep & wi & sep & errMsg & linefeed
     end try
   end repeat
 end tell
 return res
 ''' % APP
+    return parse_rows(procs.osa(script))
+
+
+def parse_rows(text):
+    """Output of read_sessions -> rows; a window that could not be read lands in PROBLEMS."""
     rows = []
-    for line in procs.osa(script).splitlines():
+    for line in text.splitlines():
         parts = line.split(SEP)
+        if parts[0] == "!" and len(parts) >= 3:
+            PROBLEMS.append((LABEL, parts[1], SEP.join(parts[2:])))
+            continue
         if len(parts) < 6:
             continue
         wid, bounds, tab, tty, name, profile = parts[:6]
@@ -68,6 +80,7 @@ def installed():
 
 
 def list_windows():
+    del PROBLEMS[:]
     if not procs.app_running(PROCESS):
         return []
     return group_rows(read_sessions())

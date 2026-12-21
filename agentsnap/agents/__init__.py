@@ -1,4 +1,8 @@
-"""Agent adapters. Each module offers NAME, LABEL, BINARIES, resolve(), resume_command()."""
+"""Agent adapters. Each module offers NAME, LABEL, BINARIES, resolve(), resume_command().
+
+resume_command(None) may return None: then a tab without a known session only opens a shell
+in the folder.
+"""
 from .. import procs
 from . import claude, codex, opencode
 

@@ -15,6 +15,8 @@ LABEL = "Terminal"
 LONG_LABEL = "Apple Terminal"
 PROCESS = "Terminal"
 SEP = "\x1f"
+# (terminal, window id, error) of windows the last scan could not read
+PROBLEMS = []
 
 
 def read_windows():
@@ -39,14 +41,24 @@ tell application "Terminal"
         set pn to name of current settings of t
       end try
       set res to res & wid & sep & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b) & sep & (tty of t) & sep & ct & sep & pn & sep & (name of w) & linefeed
+    on error errMsg
+      set res to res & "!" & sep & wid & sep & errMsg & linefeed
     end try
   end repeat
 end tell
 return res
 '''
+    return parse_rows(procs.osa(script))
+
+
+def parse_rows(text):
+    """Output of read_windows -> rows; a window that could not be read lands in PROBLEMS."""
     rows = []
-    for line in procs.osa(script).splitlines():
+    for line in text.splitlines():
         parts = line.split(SEP)
+        if parts[0] == "!" and len(parts) >= 3:
+            PROBLEMS.append((LABEL, parts[1], SEP.join(parts[2:])))
+            continue
         if len(parts) < 6:
             continue
         wid, bounds, tty, ctitle, profile, wname = parts[:6]
@@ -142,6 +154,7 @@ def installed():
 
 
 def list_windows():
+    del PROBLEMS[:]
     if not procs.app_running(PROCESS):
         return []
     rows = read_windows()

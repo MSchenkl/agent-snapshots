@@ -65,9 +65,8 @@ def describe_tab(tab):
     adapter, proc = agents.find(tty_procs)
     if adapter:
         info = adapter.resolve(proc, procs.proc_cwd(proc["pid"]), tab.get("title") or tab.get("name") or "")
-        return {"kind": "agent", "agent": adapter.NAME, "dir": info["dir"] or procs.HOME,
-                "session_id": info["session_id"], "session_title": info["title"],
-                "matched_by": info["matched_by"], "guessed": bool(info["guessed"]), "title": tab.get("title", "")}
+        info["dir"] = info["dir"] or procs.HOME
+        return dict(info, kind="agent", agent=adapter.NAME, tab_title=tab.get("title", ""))
     # foreground process (stat contains '+'), else the shell
     fg = [p for p in tty_procs if "+" in p["stat"] and not p["command"].startswith("login")]
     shell = [p for p in tty_procs if procs.is_shell(p["command"])]
@@ -91,9 +90,71 @@ def selected(spec, windows=None):
     return out
 
 
-def build_windows(spec):
+def saved_tab(d):
+    """The part of describe_tab's result that goes into a snapshot."""
+    if d["kind"] != "agent":
+        return d
+    return {"kind": "agent", "agent": d["agent"], "dir": d["dir"], "session_id": d["session_id"],
+            "session_title": d["title"], "matched_by": d["matched_by"], "guessed": bool(d["guessed"]),
+            "title": d["tab_title"]}
+
+
+def build_windows(spec, windows=None):
+    windows = scan() if windows is None else windows
+    chosen = selected(spec, windows)
+    described = [[describe_tab(t) for t in w["tabs"]] for w in chosen]
+    # Agents that can only be told apart by looking at all their tabs at once (opencode)
+    # also see their tabs in windows that are not saved, so no session is given out twice.
+    for adapter in agents.ALL:
+        if not hasattr(adapter, "reconcile"):
+            continue
+        mine = [d for tabs in described for d in tabs if d.get("agent") == adapter.NAME]
+        if not mine:
+            continue
+        for w in windows:
+            if any(w is c for c in chosen):
+                continue
+            for t in w["tabs"]:
+                if agents.find(procs.tty_processes(t["tty"]))[0] is adapter:
+                    mine.append(describe_tab(t))
+        adapter.reconcile(mine)
     return [{"terminal": w["terminal"], "bounds": w["bounds"], "profile": w["profile"],
-             "tabs": [describe_tab(t) for t in w["tabs"]]} for w in selected(spec)]
+             "tabs": [saved_tab(d) for d in tabs]} for w, tabs in zip(chosen, described)]
+
+
+def agent_count(window):
+    """Number of tabs of a scanned window in which an agent runs."""
+    return sum(1 for t in window["tabs"] if agents.find(procs.tty_processes(t["tty"]))[0])
+
+
+def preselect(windows):
+    """Numbers (1-based) of the windows to tick in the window list: every window with an
+    agent, else the first one. Ticking only the first one dropped agents in other windows
+    without a word (issue #1)."""
+    hits = [i for i, w in enumerate(windows, 1) if agent_count(w)]
+    return hits or ([1] if windows else [])
+
+
+def scan_problems():
+    """Windows the last scan() could not read: [(terminal label, window, error)]."""
+    return [p for term in terminals.ALL for p in getattr(term, "PROBLEMS", [])]
+
+
+def selection_notes(spec, windows):
+    """Lines that warn about what a snapshot of these windows would leave out."""
+    chosen = {int(n) for n in spec.split(",") if n.strip()}
+    notes = []
+    for i, w in enumerate(windows, 1):
+        n = agent_count(w) if i not in chosen else 0
+        if n:
+            notes.append(T("left_out", i, terminal_label(w["terminal"]), count(n, "agent")))
+    for label, wid, err in scan_problems():
+        notes.append(T("unreadable", label, wid, err))
+    return notes
+
+
+def with_notes(text, notes):
+    return text + ("\n\n" + T("notes") + "\n" + "\n".join("- " + n for n in notes) if notes else "")
 
 
 # ---------------------------------------------------------------- snapshot files
@@ -134,7 +195,9 @@ def tab_label(tab):
         if tab.get("session_id"):
             mark = " [%s]" % T("guessed") if tab.get("guessed") else ""
             return "%s: %s (%s)%s" % (label, tab.get("session_title") or "?", tab["session_id"][:16], mark)
-        return "%s: %s %s" % (label, T("unmatched"), procs.short_path(tab["dir"]))
+        adapter = agents.BY_NAME.get(tab["agent"])
+        key = "unmatched_shell" if adapter and adapter.resume_command(None) is None else "unmatched"
+        return "%s: %s %s" % (label, T(key), procs.short_path(tab["dir"]))
     extra = " [%s: %s]" % (T("was_running"), tab["command"][:40]) if tab.get("command") else ""
     return "%s: %s%s" % (T("shell"), procs.short_path(tab["dir"]), extra)
 
@@ -165,7 +228,9 @@ def tab_command(tab):
         d = procs.HOME
     cmd = "cd %s" % shlex.quote(d)
     if tab["kind"] == "agent" and tab.get("agent") in agents.BY_NAME:
-        cmd += " && " + agents.BY_NAME[tab["agent"]].resume_command(tab.get("session_id"))
+        resume = agents.BY_NAME[tab["agent"]].resume_command(tab.get("session_id"))
+        if resume:
+            cmd += " && " + resume
     return cmd
 
 
@@ -262,14 +327,17 @@ def open_sessions():
 # ---------------------------------------------------------------- commands
 
 def cmd_groups():
-    for i, w in enumerate(scan(), 1):
+    windows = scan()
+    ticked = preselect(windows)
+    for i, w in enumerate(windows, 1):
         titles = " | ".join((t["name"] or "")[:35] for t in w["tabs"])
-        print("%d\t%s %d (%s): %s – %s" % (i, T("window"), i, terminal_label(w["terminal"]),
-                                           count(len(w["tabs"]), "tab"), titles))
+        print("%d\t%s %d (%s): %s – %s\t%d" % (i, T("window"), i, terminal_label(w["terminal"]),
+                                               count(len(w["tabs"]), "tab"), titles, 1 if i in ticked else 0))
 
 
 def cmd_preview(spec):
-    print(format_windows(build_windows(spec)))
+    windows = scan()
+    print(with_notes(format_windows(build_windows(spec, windows)), selection_notes(spec, windows)))
 
 
 def cmd_save(name, spec):
@@ -279,10 +347,12 @@ def cmd_save(name, spec):
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             created = json.load(f).get("created", now)
+    windows = scan()
     data = {"version": FORMAT_VERSION, "name": name.strip(), "created": created, "updated": now,
-            "windows": build_windows(spec)}
+            "windows": build_windows(spec, windows)}
     write(path, data)
-    print("%s: %s\n\n%s" % (T("saved"), name, format_windows(data["windows"])))
+    print(with_notes("%s: %s\n\n%s" % (T("saved"), name, format_windows(data["windows"])),
+                     selection_notes(spec, windows)))
 
 
 def cmd_list():
